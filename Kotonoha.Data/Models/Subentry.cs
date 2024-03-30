@@ -11,6 +11,6 @@ public class Subentry
     public required Citation Source { get; set; }
     public string? Info { get; set; }
 
-    [InverseProperty("Parent")]
+    [InverseProperty(nameof(RelatedEntry.Parent))]
     public List<RelatedEntry> Related { get; set; } = new();
 }
