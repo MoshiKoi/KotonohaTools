@@ -3,6 +3,7 @@
 namespace Kotonoha.Data;
 
 [Owned]
+[Index(nameof(EntryId))]
 public class EntryForm
 {
     public int EntryFormId { get; set; }

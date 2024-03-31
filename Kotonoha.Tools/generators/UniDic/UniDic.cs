@@ -99,20 +99,17 @@ static class UniDic
             {
                 // TODO: Multiple accents
                 var accent = accentNumbers.First();
-                var reading = await context.Entries
-                    .Where(entry => entry.Forms.Any(form => form.Form == term))
+                var entryIds = context.Forms.Where(form => form.Form == term)
                     .AsNoTracking()
-                    .SelectMany(entry => entry.Readings)
-                    .Where(reading => reading.Reading == hiragana && (reading.Restrict == null || reading.Restrict == term))
-                    .FirstOrDefaultAsync(cancellationToken);
+                    .Select(form => form.EntryId)
+                    .ToArray();
 
-                if (reading != null)
-                {
-                    context.Readings.Find(reading.EntryReadingId)!.Pitch = accent;
-                }
+                await context.Readings
+                    .Where(reading => entryIds.Contains(reading.EntryId) && reading.Reading == hiragana)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(reading => reading.Pitch, accent), cancellationToken);
             }
 
-            await context.SaveChangesAsync(cancellationToken);
+            // await context.SaveChangesAsync(cancellationToken);
             entriesCount += list.Length;
             var seconds = (DateTime.Now - taskStartTime).TotalSeconds;
             var totalSeconds = (DateTime.Now - startTime).TotalSeconds;

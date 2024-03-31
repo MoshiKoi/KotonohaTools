@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Kotonoha.Data;
 
 [Owned]
+[Index(nameof(EntryId))]
 public class EntryReading
 {
     public int EntryReadingId { get; set; }
