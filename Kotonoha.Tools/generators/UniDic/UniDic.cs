@@ -1,37 +1,39 @@
-using System.Collections.ObjectModel;
 using Kotonoha.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Kotonoha.Tools;
 
 static class UniDic
 {
     static char ToHiragana(char katakana)
-        => 0x30A1 <= katakana && katakana <= 0x30F6
-            ? (char)(katakana - 0x0060)
-            : throw new ArgumentOutOfRangeException(nameof(katakana));
+        => (int)katakana switch
+        {
+            >= 0x30A1 and <= 0x30F6 => (char)(katakana - 0x0060),
+            0x30FB => '・',
+            0x30FC => 'ー',
+            _ => throw new ArgumentOutOfRangeException(nameof(katakana)),
+        };
 
     static string ToHiragana(string katakana) => string.Concat(katakana.Select(ToHiragana));
 
-    public static async Task Parse(FileInfo lexFile, FileInfo licenceFile, FileInfo outFile)
+    static readonly Func<KotonohaContext, string, string, int, int> SetAccent =
+        EF.CompileQuery((KotonohaContext context, string term, string hiragana, int accentNumber) =>
+            context.Entries
+                .Where(entry => entry.Forms.Any(form => form.Form == term))
+                .SelectMany(entry => entry.Readings)
+                .Where(reading => reading.Reading == hiragana && (reading.Restrict == null || reading.Restrict == term))
+                .ExecuteUpdate(setters => setters.SetProperty(reading => reading.Pitch, accentNumber)));
+
+    static async Task<Dictionary<(string, string), List<int>>> ParseLexFile(FileInfo lexFile)
     {
-        using var context = ContextUtils.CreateKotonohaContext(outFile.FullName);
-        await context.Database.EnsureCreatedAsync();
-
-        var citation = new Citation
-        {
-            Name = "UniDic",
-            Description = await File.ReadAllTextAsync(licenceFile.FullName)
-        };
-
-        context.Citations.Add(citation);
-        context.SaveChanges();
-
         using var reader = new StreamReader(lexFile.FullName);
 
         var startTime = DateTime.Now;
         var lines = 0;
-        var numEntries = 0;
+
+        Dictionary<(string, string), List<int>> accents = [];
+
         while (await reader.ReadLineAsync() is string line)
         {
             ++lines;
@@ -39,62 +41,85 @@ static class UniDic
                 .Select(part => part.Trim())
                 .ToArray();
 
-            // https://clrd.ninjal.ac.jp/unidic/faq.html
+            // https://clrd.ninjal.ac.jp/unidic/UNIDIC_manual.pdf
 
-            var features = new UniDicFeatures(parts);
+            var term = parts[0];
+            var lemma = parts[11];
+            var kana = parts[24];
+            var aType = parts[28];
 
-            if (int.TryParse(features.aType, out var accentNumber))
+            if (term == lemma && int.TryParse(aType, out var accentNumber))
             {
                 // `kana` technically may differ from the pronunciation because of historical orthography
                 // E.g. 思ふ is read as おもう but kana=オモフ
                 // This does not result in incorrect data, since we check that it must actually match the reading
                 // `pron` would be more useful, but it is written with chouonpu and not easily matched with the JMdict readings
                 // E.g. おはよう has pron=オハヨー and we would need to figure out that the chouonpu is う and not お
-
-                string reading;
-                try
+                string hiragana = ToHiragana(kana);
+                if (accents.TryGetValue((term, hiragana), out var list))
                 {
-                    reading = ToHiragana(features.kana);
+                    list.Add(accentNumber);
                 }
-                catch (ArgumentOutOfRangeException)
+                else
                 {
-                    // Console.Error.WriteLine($"Failed to convert {kana} ({term}) (unhandled character)");
-                    continue;
-                }
-
-
-                foreach (var entryForm in context.Forms.Where(form => form.Form == features.term))
-                {
-                    var readingEntry = context.Readings
-                        .Where(entry => entry.EntryId == entryForm.EntryId && entry.Reading == reading)
-                        .FirstOrDefault();
-
-                    // TODO: Check for restrict
-
-                    if (readingEntry != null)
-                    {
-                        // Console.WriteLine($"Found {entryForm.Form}/{readingEntry.Reading}");
-                        readingEntry.Pitch = accentNumber;
-                        ++numEntries;
-
-                        if (numEntries % 100 == 0)
-                        {
-                            await context.SaveChangesAsync();
-
-                            var seconds = DateTime.Now.Subtract(startTime).TotalSeconds;
-
-                            Console.WriteLine($"{numEntries} ({lines}, {lines / seconds} lines/sec)");
-                        }
-                    }
-                    else
-                    {
-                        // Console.WriteLine($"No entry found for {term}/{reading}");
-                    }
+                    accents[(term, hiragana)] = [accentNumber];
                 }
             }
         }
 
-        context.SaveChanges();
-        Console.WriteLine($"{numEntries}");
+        {
+            var endTime = DateTime.Now;
+            var seconds = (endTime - startTime).TotalSeconds;
+            Console.WriteLine($"{lines} lines in {seconds} seconds ({lines / seconds} lines/sec)");
+            Console.WriteLine($"{accents.Count} total entries");
+        }
+
+        return accents;
+    }
+
+    public static async Task Parse(FileInfo lexFile, FileInfo outFile)
+    {
+        var startTime = DateTime.Now;
+
+        var accents = await ParseLexFile(lexFile);
+
+        var options = ContextUtils.SqliteFileOptions<KotonohaContext>(outFile.FullName);
+        var pooledDbContextFactory = new PooledDbContextFactory<KotonohaContext>(options);
+
+        int entriesCount = 0;
+        int entriesCountTotal = accents.Count;
+
+        var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = -1 };
+        await Parallel.ForEachAsync(accents.Chunk(100), parallelOptions, async (list, cancellationToken) =>
+        {
+            var taskStartTime = DateTime.Now;
+            using var context = await pooledDbContextFactory.CreateDbContextAsync(cancellationToken);
+
+            foreach (var ((term, hiragana), accentNumbers) in list)
+            {
+                // TODO: Multiple accents
+                var accent = accentNumbers.First();
+                var reading = await context.Entries
+                    .Where(entry => entry.Forms.Any(form => form.Form == term))
+                    .AsNoTracking()
+                    .SelectMany(entry => entry.Readings)
+                    .Where(reading => reading.Reading == hiragana && (reading.Restrict == null || reading.Restrict == term))
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (reading != null)
+                {
+                    context.Readings.Find(reading.EntryReadingId)!.Pitch = accent;
+                }
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+            entriesCount += list.Length;
+            var seconds = (DateTime.Now - taskStartTime).TotalSeconds;
+            var totalSeconds = (DateTime.Now - startTime).TotalSeconds;
+            var estimate = (entriesCountTotal - entriesCount) / entriesCount * totalSeconds;
+            Console.WriteLine($"Task finished in {seconds} seconds ({entriesCount} / {entriesCountTotal}) (Est. {estimate} seconds remaining)");
+        });
+
+        Console.WriteLine($"Finished in {(DateTime.Now - startTime).TotalSeconds} seconds");
     }
 }

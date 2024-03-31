@@ -1,5 +1,8 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace Kotonoha.Data;
 
+[Owned]
 public class RelatedEntry
 {
     public int RelatedEntryId { get; set; }

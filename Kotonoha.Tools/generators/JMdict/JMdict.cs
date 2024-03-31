@@ -8,7 +8,7 @@ static class JMdict
 {
     public static async Task ParseAsync(FileInfo inFile, FileInfo outFile)
     {
-        using var context = ContextUtils.CreateKotonohaContext(outFile.FullName);
+        using var context = new KotonohaContext(ContextUtils.SqliteFileOptions<KotonohaContext>(outFile.FullName));
         await context.Database.EnsureCreatedAsync();
 
         var citation = new Citation
@@ -46,10 +46,10 @@ static class JMdict
         bool isPos = false;
         bool isRestrict = false;
 
-        List<Subentry> subentries = new();
-        List<string> forms = new();
-        List<EntryReading> readings = new();
-        List<string> glosses = new();
+        List<Subentry> subentries = [];
+        List<string> forms = [];
+        List<EntryReading> readings = [];
+        List<string> glosses = [];
         string? currentPos = default;
         string? restrict = default;
 
@@ -80,9 +80,9 @@ static class JMdict
                         context.Add(entry);
                         subentryCount += subentries.Count;
 
-                        subentries = new();
-                        forms = new();
-                        readings = new();
+                        subentries = [];
+                        forms = [];
+                        readings = [];
                         ++entryCount;
 
                         if (entryCount % 3000 == 0)

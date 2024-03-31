@@ -26,7 +26,7 @@ partial class Program
         var unidicLicenseArg = new Argument<FileInfo>("license file", "unidic license file"); 
         var unidicCommand = new Command("unidic") { unidicLexArg, unidicLicenseArg, dbArg };
 
-        unidicCommand.SetHandler(UniDic.Parse, unidicLexArg, unidicLicenseArg, dbArg);
+        unidicCommand.SetHandler(UniDic.Parse, unidicLexArg, dbArg);
 
         var rootCommand = new RootCommand("Kotonoha resource generator")
         {

@@ -7,7 +7,7 @@ namespace Kotonoha.Tools;
 
 static class ContextUtils
 {
-    public static KotonohaContext CreateKotonohaContext(string path)
+    public static DbContextOptions<T> SqliteFileOptions<T>(string path) where T : DbContext
     {
         var connectionStringBuilder = new SqliteConnectionStringBuilder()
         {
@@ -15,11 +15,9 @@ static class ContextUtils
             Mode = SqliteOpenMode.ReadWriteCreate,
         };
 
-        var optionsBuilder = new DbContextOptionsBuilder<KotonohaContext>()
+        var optionsBuilder = new DbContextOptionsBuilder<T>()
             .UseSqlite(connectionStringBuilder.ConnectionString);
 
-        var contextFactory = new KotonohaContext(optionsBuilder.Options);
-
-        return contextFactory;
+        return optionsBuilder.Options;
     }
 }

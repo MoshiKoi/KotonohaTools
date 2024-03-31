@@ -1,7 +1,9 @@
 using System.ComponentModel.DataAnnotations.Schema;
+using Microsoft.EntityFrameworkCore;
 
 namespace Kotonoha.Data;
 
+[Owned]
 public class Subentry
 {
     public int SubentryId { get; set; }

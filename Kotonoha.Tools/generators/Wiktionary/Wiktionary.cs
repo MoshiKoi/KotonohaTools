@@ -26,7 +26,7 @@ partial class Wiktionary
 
     public static async Task EnWiktionary2(FileInfo wiki1db, FileInfo outFile)
     {
-        using var context = ContextUtils.CreateKotonohaContext(outFile.FullName);
+        using var context = new KotonohaContext(ContextUtils.SqliteFileOptions<KotonohaContext>(outFile.FullName));
 
         await context.Database.EnsureCreatedAsync();
 
@@ -52,13 +52,13 @@ partial class Wiktionary
 
                 context.Entries.Add(new Entry
                 {
-                    Forms = new() { new EntryForm { Form = page.Title } },
-                    Readings = new() { new EntryReading { Reading = reading } },
+                    Forms = [new EntryForm { Form = page.Title }],
+                    Readings = [new EntryReading { Reading = reading }],
                     Subentries = glosses.Select(gloss => new Subentry
                     {
                         Source = citation,
                         PartOfSpeech = "noun",
-                        Glosses = new() { new Gloss { Content = gloss } }
+                        Glosses = [new Gloss { Content = gloss }]
                     }).ToList()
                 });
             }

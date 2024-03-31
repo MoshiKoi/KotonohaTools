@@ -1,5 +1,8 @@
-﻿namespace Kotonoha.Data;
+﻿using Microsoft.EntityFrameworkCore;
 
+namespace Kotonoha.Data;
+
+[Owned]
 public class EntryForm
 {
     public int EntryFormId { get; set; }
